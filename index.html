@@ -228,6 +228,7 @@
     renderFormChips(); onFormChange();
   }
   document.getElementById('cancelEdit').onclick = resetForm;
+  ['desc', 'amount'].forEach(function (id) { document.getElementById(id).addEventListener('input', function () { state.pendingReqId = null; }); });
   submitBtn.onclick = function () {
     var desc = document.getElementById('desc').value.trim();
     var amt = document.getElementById('amount').value.trim();
@@ -244,9 +245,14 @@
     if (!ok) { msg.innerHTML = '<span class="err">仲欠資料，已用紅框標住</span>'; return; }
     submitBtn.disabled = true; msg.textContent = state.editingId ? '儲存緊…' : '入緊數…';
     var dateVal = document.getElementById('date').value || todayStr();
-    var params = { fn: state.editingId ? 'update' : 'add', code: savedCode, id: state.editingId || '', trip: state.trip, date: dateVal, description: desc, amount: amt, currency: state.currency, paidBy: state.paidBy, splitType: state.splitType, lcShare: lcS, yanShare: yanS };
+    // reqId identifies this one submit; automatic retry on the alt URL and a
+    // manual re-tap after a failure message reuse it, so the backend writes
+    // only once. Editing description/amount starts a fresh submit identity.
+    if (!state.pendingReqId) state.pendingReqId = Date.now() + '-' + Math.floor(Math.random() * 1000000000);
+    var reqId = state.pendingReqId;
+    var params = { fn: state.editingId ? 'update' : 'add', code: savedCode, id: state.editingId || '', reqId: reqId, trip: state.trip, date: dateVal, description: desc, amount: amt, currency: state.currency, paidBy: state.paidBy, splitType: state.splitType, lcShare: lcS, yanShare: yanS };
     jsonp(params, function (res) {
-      if (res && res.ok) { msg.textContent = state.editingId ? '已修改 ✓' : '已記低 ✓ ' + desc + '／' + state.currency + ' ' + amt; var wasEdit = !!state.editingId; resetForm(); msg.textContent = wasEdit ? '已修改 ✓' : '已記低 ✓ ' + desc + '／' + amt; loadEntries(function () {}); }
+      if (res && res.ok) { state.pendingReqId = null; msg.textContent = state.editingId ? '已修改 ✓' : '已記低 ✓ ' + desc + '／' + state.currency + ' ' + amt; var wasEdit = !!state.editingId; resetForm(); msg.textContent = wasEdit ? '已修改 ✓' : '已記低 ✓ ' + desc + '／' + amt; loadEntries(function () {}); }
       else if (res && res.error === 'code') lockWith('認證碼已失效，請重新輸入');
       else { msg.innerHTML = '<span class="err">傳送失敗，請再試一次</span>'; submitBtn.disabled = false; }
     });
@@ -255,7 +261,8 @@
     if (!state.editingId) return;
     if (!confirm('確定刪除呢筆？')) return;
     jsonp({ fn: 'delete', code: savedCode, id: state.editingId }, function (res) {
-      if (res && res.ok) { resetForm(); switchTab('List'); loadEntries(function (ok) { if (ok) renderList(); }); }
+      // notfound on a retried delete means the first attempt already deleted it
+      if (res && (res.ok || res.error === 'notfound')) { resetForm(); switchTab('List'); loadEntries(function (ok) { if (ok) renderList(); }); }
       else msg.innerHTML = '<span class="err">刪除失敗，請再試一次</span>';
     });
   };
